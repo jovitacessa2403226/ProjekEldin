@@ -1,0 +1,98 @@
+import matplotlib
+matplotlib.use('Agg')  # Mode non-GUI untuk terminal/server
+
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation
+
+# --- 1. PARAMETER SIMULASI ---
+Nx = 400            # Jumlah titik grid ruang
+Nt = 800            # Jumlah langkah waktu
+S = 0.5             # Bilangan Courant (c * dt / dx <= 1)
+
+# Definisi 3 lapis medium (indeks bias n dan permitivitas eps_r = n^2)
+n1, n2, n3 = 1.0, 1.5, 1.33  # Udara - Kaca/Polimer - Air
+batas_1 = 180                # Batas antara Medium 1 dan Medium 2
+batas_2 = 250                # Batas antara Medium 2 dan Medium 3
+
+eps_r = np.ones(Nx)
+eps_r[:batas_1] = n1**2
+eps_r[batas_1:batas_2] = n2**2
+eps_r[batas_2:] = n3**2
+
+# Inisialisasi medan listrik (Ez) dan medan magnet ternormalisasi (Hy)
+Ez = np.zeros(Nx)
+Hy = np.zeros(Nx)
+
+# Koefisien Mur 1st-Order Absorbing Boundary Condition (ABC)
+S_kiri = S / n1
+S_kanan = S / n3
+mur_kiri = (S_kiri - 1) / (S_kiri + 1)
+mur_kanan = (S_kanan - 1) / (S_kanan + 1)
+
+# --- 2. SETUP PLOT ANIMASI ---
+fig, ax = plt.subplots(figsize=(10.5, 5))
+
+# Garis gelombang Medan Listrik (biru solid) & Medan Magnet (merah putus-putus)
+line_E, = ax.plot(Ez, color='#0052cc', lw=2, label='Medan Listrik $E_z(x, t)$')
+line_H, = ax.plot(Hy, color='#d9381e', lw=1.5, linestyle='--', alpha=0.8, label='Medan Magnet $\\tilde{H}_y(x, t)$')
+
+# Arsiran visual + label legenda untuk 3 medium
+ax.axvspan(0, batas_1, color='#f0f4f8', alpha=0.6, label=f'Medium 1: Udara ($n_1={n1}$)')
+ax.axvspan(batas_1, batas_2, color='#cce0ff', alpha=0.6, label=f'Medium 2: Kaca/Polimer ($n_2={n2}$)')
+ax.axvspan(batas_2, Nx, color='#d9f2e6', alpha=0.6, label=f'Medium 3: Air ($n_3={n3}$)')
+ax.axvline(batas_1, color='gray', linestyle='--', lw=1)
+ax.axvline(batas_2, color='gray', linestyle='--', lw=1)
+
+# Keterangan teks langsung di atas tiap zona medium
+bbox_style = dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='gray', alpha=0.85)
+ax.text(batas_1 / 2, 1.12, f'Medium 1 (Udara)\n$n_1 = {n1}$',
+        ha='center', va='top', fontsize=9, fontweight='bold', bbox=bbox_style)
+ax.text((batas_1 + batas_2) / 2, 1.12, f'Medium 2\n(Kaca/Polimer)\n$n_2 = {n2}$',
+        ha='center', va='top', fontsize=8.5, fontweight='bold', bbox=bbox_style)
+ax.text((batas_2 + Nx) / 2, 1.12, f'Medium 3 (Air)\n$n_3 = {n3}$',
+        ha='center', va='top', fontsize=9, fontweight='bold', bbox=bbox_style)
+
+ax.set_xlim(0, Nx)
+ax.set_ylim(-1.25, 1.25)
+ax.set_xlabel('Posisi Grid ($x$)')
+ax.set_ylabel('Amplitudo Medan Ternormalisasi')
+title = ax.set_title('Simulasi FDTD 1D: Perambatan Gelombang EM pada 3 Medium (Langkah t = 0)')
+ax.legend(loc='lower right', fontsize=8.5, framealpha=0.9)
+ax.grid(True, linestyle=':', alpha=0.6)
+
+# --- 3. FUNGSI UPDATE FDTD PER LANGKAH WAKTU ---
+def update(frame):
+    global Ez, Hy
+    
+    # Simpan nilai lama di dekat batas untuk Mur ABC
+    Ez_old_0, Ez_old_1 = Ez[0], Ez[1]
+    Ez_old_N1, Ez_old_N2 = Ez[-1], Ez[-2]
+    
+    # Update Medan Magnet Hy
+    Hy[:-1] += S * (Ez[1:] - Ez[:-1])
+    
+    # Update Medan Listrik Ez (bagian dalam grid)
+    Ez[1:] += (S / eps_r[1:]) * (Hy[1:] - Hy[:-1])
+    
+    # Sumber Pulsa Gaussian (soft source) di grid ke-50
+    t0, spread = 40.0, 12.0
+    if frame < 150:
+        Ez[50] += np.exp(-0.5 * ((frame - t0) / spread) ** 2)
+    
+    # Terapkan Syarat Batas Serap (Mur ABC) di ujung kiri & kanan
+    Ez[0] = Ez_old_1 + mur_kiri * (Ez[1] - Ez_old_0)
+    Ez[-1] = Ez_old_N2 + mur_kanan * (Ez[-2] - Ez_old_N1)
+    
+    line_E.set_ydata(Ez)
+    line_H.set_ydata(Hy)
+    title.set_text(f'Simulasi FDTD 1D: Perambatan Gelombang EM pada 3 Medium (Langkah t = {frame})')
+    return line_E, line_H, title
+
+# --- 4. RENDER DAN SIMPAN KE GIF ---
+ani = FuncAnimation(fig, update, frames=Nt, interval=15, blit=False)
+plt.tight_layout()
+
+print("Sedang merender animasi ke simulasi_fdtd.gif...")
+ani.save('simulasi_fdtd.gif', writer='pillow', fps=30)
+print("Selesai! File tersimpan sebagai simulasi_fdtd.gif")
