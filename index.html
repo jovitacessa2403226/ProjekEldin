@@ -1,98 +1,409 @@
-import matplotlib
-matplotlib.use('Agg')  # Mode non-GUI untuk terminal/server
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulasi FDTD 1D - Perambatan Gelombang EM pada 3 Medium</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: #f5f7fa;
+      color: #1f2937;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 1000px;
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 20px 24px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+    h1 {
+      margin: 0 0 4px 0;
+      font-size: 1.25rem;
+      text-align: center;
+    }
+    .subtitle {
+      text-align: center;
+      font-size: 0.9rem;
+      color: #4b5563;
+      margin-bottom: 14px;
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      background: #ffffff;
+    }
+    .controls {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+    }
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 8px 14px;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-primary { background: #0052cc; color: #fff; }
+    .btn-primary:hover { background: #003d99; }
+    .btn-secondary { background: #e5e7eb; color: #1f2937; }
+    .btn-secondary:hover { background: #d1d5db; }
+    .sliders {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+    }
+    .slider-item {
+      display: flex;
+      flex-direction: column;
+      font-size: 0.85rem;
+      min-width: 140px;
+    }
+    .slider-item label {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      margin-top: 10px;
+      font-size: 0.85rem;
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .line-e { width: 22px; height: 3px; background: #0052cc; display: inline-block; }
+    .line-h { width: 22px; height: 0; border-top: 2px dashed #d9381e; display: inline-block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Simulasi FDTD 1D: Perambatan Gelombang EM pada 3 Medium</h1>
+    <div class="subtitle" id="stepText">Langkah t = 0</div>
 
-import numpy as np
-import matplotlib.pyplot as plt
-from matplotlib.animation import FuncAnimation
+    <canvas id="simCanvas" width="960" height="440"></canvas>
 
-# --- 1. PARAMETER SIMULASI ---
-Nx = 400            # Jumlah titik grid ruang
-Nt = 800            # Jumlah langkah waktu
-S = 0.5             # Bilangan Courant (c * dt / dx <= 1)
+    <div class="legend">
+      <div class="legend-item"><span class="line-e"></span> Medan Listrik E<sub>z</sub>(x, t)</div>
+      <div class="legend-item"><span class="line-h"></span> Medan Magnet H̃<sub>y</sub>(x, t)</div>
+    </div>
 
-# Definisi 3 lapis medium (indeks bias n dan permitivitas eps_r = n^2)
-n1, n2, n3 = 1.0, 1.5, 1.33  # Udara - Kaca/Polimer - Air
-batas_1 = 180                # Batas antara Medium 1 dan Medium 2
-batas_2 = 250                # Batas antara Medium 2 dan Medium 3
+    <div class="controls">
+      <div class="btn-group">
+        <button id="toggleBtn" class="btn-primary">Jeda</button>
+        <button id="resetBtn" class="btn-secondary">Reset</button>
+        <button id="pulseBtn" class="btn-secondary">Kirim Pulsa</button>
+      </div>
 
-eps_r = np.ones(Nx)
-eps_r[:batas_1] = n1**2
-eps_r[batas_1:batas_2] = n2**2
-eps_r[batas_2:] = n3**2
+      <div class="sliders">
+        <div class="slider-item">
+          <label for="n1Input">Medium 1 (n₁): <span id="n1Val">1.00</span></label>
+          <input type="range" id="n1Input" min="1.0" max="2.5" step="0.05" value="1.0" />
+        </div>
+        <div class="slider-item">
+          <label for="n2Input">Medium 2 (n₂): <span id="n2Val">1.50</span></label>
+          <input type="range" id="n2Input" min="1.0" max="3.0" step="0.05" value="1.5" />
+        </div>
+        <div class="slider-item">
+          <label for="n3Input">Medium 3 (n₃): <span id="n3Val">1.33</span></label>
+          <input type="range" id="n3Input" min="1.0" max="2.5" step="0.01" value="1.33" />
+        </div>
+      </div>
+    </div>
+  </div>
 
-# Inisialisasi medan listrik (Ez) dan medan magnet ternormalisasi (Hy)
-Ez = np.zeros(Nx)
-Hy = np.zeros(Nx)
+  <script>
+    // --- 1. PARAMETER SIMULASI ---
+    const Nx = 400;
+    const S = 0.5;          // Bilangan Courant
+    const batas1 = 180;     // Batas Medium 1 - 2
+    const batas2 = 250;     // Batas Medium 2 - 3
 
-# Koefisien Mur 1st-Order Absorbing Boundary Condition (ABC)
-S_kiri = S / n1
-S_kanan = S / n3
-mur_kiri = (S_kiri - 1) / (S_kiri + 1)
-mur_kanan = (S_kanan - 1) / (S_kanan + 1)
+    let n1 = 1.0, n2 = 1.5, n3 = 1.33;
+    let eps_r = new Float64Array(Nx);
+    let Ez = new Float64Array(Nx);
+    let Hy = new Float64Array(Nx);
 
-# --- 2. SETUP PLOT ANIMASI ---
-fig, ax = plt.subplots(figsize=(10.5, 5))
+    let murKiri = 0;
+    let murKanan = 0;
+    let t = 0;
+    let pulseStart = 0;
+    let isRunning = true;
 
-# Garis gelombang Medan Listrik (biru solid) & Medan Magnet (merah putus-putus)
-line_E, = ax.plot(Ez, color='#0052cc', lw=2, label='Medan Listrik $E_z(x, t)$')
-line_H, = ax.plot(Hy, color='#d9381e', lw=1.5, linestyle='--', alpha=0.8, label='Medan Magnet $\\tilde{H}_y(x, t)$')
+    const canvas = document.getElementById("simCanvas");
+    const ctx = canvas.getContext("2d");
+    const stepText = document.getElementById("stepText");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const pulseBtn = document.getElementById("pulseBtn");
 
-# Arsiran visual + label legenda untuk 3 medium
-ax.axvspan(0, batas_1, color='#f0f4f8', alpha=0.6, label=f'Medium 1: Udara ($n_1={n1}$)')
-ax.axvspan(batas_1, batas_2, color='#cce0ff', alpha=0.6, label=f'Medium 2: Kaca/Polimer ($n_2={n2}$)')
-ax.axvspan(batas_2, Nx, color='#d9f2e6', alpha=0.6, label=f'Medium 3: Air ($n_3={n3}$)')
-ax.axvline(batas_1, color='gray', linestyle='--', lw=1)
-ax.axvline(batas_2, color='gray', linestyle='--', lw=1)
+    const n1Input = document.getElementById("n1Input");
+    const n2Input = document.getElementById("n2Input");
+    const n3Input = document.getElementById("n3Input");
+    const n1Val = document.getElementById("n1Val");
+    const n2Val = document.getElementById("n2Val");
+    const n3Val = document.getElementById("n3Val");
 
-# Keterangan teks langsung di atas tiap zona medium
-bbox_style = dict(boxstyle='round,pad=0.3', facecolor='white', edgecolor='gray', alpha=0.85)
-ax.text(batas_1 / 2, 1.12, f'Medium 1 (Udara)\n$n_1 = {n1}$',
-        ha='center', va='top', fontsize=9, fontweight='bold', bbox=bbox_style)
-ax.text((batas_1 + batas_2) / 2, 1.12, f'Medium 2\n(Kaca/Polimer)\n$n_2 = {n2}$',
-        ha='center', va='top', fontsize=8.5, fontweight='bold', bbox=bbox_style)
-ax.text((batas_2 + Nx) / 2, 1.12, f'Medium 3 (Air)\n$n_3 = {n3}$',
-        ha='center', va='top', fontsize=9, fontweight='bold', bbox=bbox_style)
+    function updateMedia() {
+      for (let i = 0; i < Nx; i++) {
+        if (i < batas1) eps_r[i] = n1 * n1;
+        else if (i < batas2) eps_r[i] = n2 * n2;
+        else eps_r[i] = n3 * n3;
+      }
+      const S_kiri = S / n1;
+      const S_kanan = S / n3;
+      murKiri = (S_kiri - 1) / (S_kiri + 1);
+      murKanan = (S_kanan - 1) / (S_kanan + 1);
+    }
 
-ax.set_xlim(0, Nx)
-ax.set_ylim(-1.25, 1.25)
-ax.set_xlabel('Posisi Grid ($x$)')
-ax.set_ylabel('Amplitudo Medan Ternormalisasi')
-title = ax.set_title('Simulasi FDTD 1D: Perambatan Gelombang EM pada 3 Medium (Langkah t = 0)')
-ax.legend(loc='lower right', fontsize=8.5, framealpha=0.9)
-ax.grid(True, linestyle=':', alpha=0.6)
+    function resetSim() {
+      Ez.fill(0);
+      Hy.fill(0);
+      t = 0;
+      pulseStart = 0;
+      updateMedia();
+    }
 
-# --- 3. FUNGSI UPDATE FDTD PER LANGKAH WAKTU ---
-def update(frame):
-    global Ez, Hy
-    
-    # Simpan nilai lama di dekat batas untuk Mur ABC
-    Ez_old_0, Ez_old_1 = Ez[0], Ez[1]
-    Ez_old_N1, Ez_old_N2 = Ez[-1], Ez[-2]
-    
-    # Update Medan Magnet Hy
-    Hy[:-1] += S * (Ez[1:] - Ez[:-1])
-    
-    # Update Medan Listrik Ez (bagian dalam grid)
-    Ez[1:] += (S / eps_r[1:]) * (Hy[1:] - Hy[:-1])
-    
-    # Sumber Pulsa Gaussian (soft source) di grid ke-50
-    t0, spread = 40.0, 12.0
-    if frame < 150:
-        Ez[50] += np.exp(-0.5 * ((frame - t0) / spread) ** 2)
-    
-    # Terapkan Syarat Batas Serap (Mur ABC) di ujung kiri & kanan
-    Ez[0] = Ez_old_1 + mur_kiri * (Ez[1] - Ez_old_0)
-    Ez[-1] = Ez_old_N2 + mur_kanan * (Ez[-2] - Ez_old_N1)
-    
-    line_E.set_ydata(Ez)
-    line_H.set_ydata(Hy)
-    title.set_text(f'Simulasi FDTD 1D: Perambatan Gelombang EM pada 3 Medium (Langkah t = {frame})')
-    return line_E, line_H, title
+    // --- 2. UPDATE FDTD PER LANGKAH WAKTU ---
+    function stepFDTD() {
+      const Ez_old_0 = Ez[0];
+      const Ez_old_1 = Ez[1];
+      const Ez_old_N1 = Ez[Nx - 1];
+      const Ez_old_N2 = Ez[Nx - 2];
 
-# --- 4. RENDER DAN SIMPAN KE GIF ---
-ani = FuncAnimation(fig, update, frames=Nt, interval=15, blit=False)
-plt.tight_layout()
+      // Update Medan Magnet Hy
+      for (let i = 0; i < Nx - 1; i++) {
+        Hy[i] += S * (Ez[i + 1] - Ez[i]);
+      }
 
-print("Sedang merender animasi ke simulasi_fdtd.gif...")
-ani.save('simulasi_fdtd.gif', writer='pillow', fps=30)
-print("Selesai! File tersimpan sebagai simulasi_fdtd.gif")
+      // Update Medan Listrik Ez
+      for (let i = 1; i < Nx; i++) {
+        Ez[i] += (S / eps_r[i]) * (Hy[i] - Hy[i - 1]);
+      }
+
+      // Sumber Pulsa Gaussian (soft source) di grid ke-50
+      const tRel = t - pulseStart;
+      const t0 = 40.0;
+      const spread = 12.0;
+      if (tRel >= 0 && tRel < 150) {
+        Ez[50] += Math.exp(-0.5 * Math.pow((tRel - t0) / spread, 2));
+      }
+
+      // Mur 1st-Order Absorbing Boundary Condition (ABC)
+      Ez[0] = Ez_old_1 + murKiri * (Ez[1] - Ez_old_0);
+      Ez[Nx - 1] = Ez_old_N2 + murKanan * (Ez[Nx - 2] - Ez_old_N1);
+
+      t++;
+    }
+
+    // --- 3. RENDER GRAFIK ---
+    function draw() {
+      const W = canvas.width;
+      const H = canvas.height;
+      const pad = { left: 65, right: 25, top: 20, bottom: 48 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const xToPx = (x) => pad.left + (x / Nx) * plotW;
+      const yToPx = (y) => pad.top + ((1.25 - y) / 2.5) * plotH;
+
+      ctx.clearRect(0, 0, W, H);
+
+      // Arsiran 3 medium
+      ctx.fillStyle = "rgba(240, 244, 248, 0.8)";
+      ctx.fillRect(xToPx(0), pad.top, xToPx(batas1) - xToPx(0), plotH);
+
+      ctx.fillStyle = "rgba(204, 224, 255, 0.65)";
+      ctx.fillRect(xToPx(batas1), pad.top, xToPx(batas2) - xToPx(batas1), plotH);
+
+      ctx.fillStyle = "rgba(217, 242, 230, 0.7)";
+      ctx.fillRect(xToPx(batas2), pad.top, xToPx(Nx) - xToPx(batas2), plotH);
+
+      // Grid horizontal & sumbu Y
+      ctx.strokeStyle = "#d1d5db";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 3]);
+      ctx.fillStyle = "#374151";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (let y = -1.0; y <= 1.01; y += 0.5) {
+        const py = yToPx(y);
+        ctx.beginPath();
+        ctx.moveTo(pad.left, py);
+        ctx.lineTo(pad.left + plotW, py);
+        ctx.stroke();
+        ctx.fillText(y.toFixed(1), pad.left - 8, py);
+      }
+
+      // Grid vertikal & sumbu X
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      for (let x = 0; x <= Nx; x += 50) {
+        const px = xToPx(x);
+        ctx.beginPath();
+        ctx.moveTo(px, pad.top);
+        ctx.lineTo(px, pad.top + plotH);
+        ctx.stroke();
+        ctx.fillText(x.toString(), px, pad.top + plotH + 8);
+      }
+
+      // Garis batas antar medium
+      ctx.strokeStyle = "#6b7280";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([6, 4]);
+      [batas1, batas2].forEach((b) => {
+        ctx.beginPath();
+        ctx.moveTo(xToPx(b), pad.top);
+        ctx.lineTo(xToPx(b), pad.top + plotH);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+
+      // Kotak label tiap medium
+      function drawLabel(xCenter, lines) {
+        const px = xToPx(xCenter);
+        const py = pad.top + 14;
+        ctx.font = "bold 12px sans-serif";
+        const maxW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+        const boxW = maxW + 16;
+        const boxH = lines.length * 16 + 10;
+
+        ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+        ctx.strokeStyle = "#9ca3af";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(px - boxW / 2, py, boxW, boxH, 6);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#111827";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, px, py + 6 + idx * 16);
+        });
+      }
+
+      drawLabel(batas1 / 2, ["Medium 1 (Udara)", `n₁ = ${n1.toFixed(2)}`]);
+      drawLabel((batas1 + batas2) / 2, ["Medium 2", "(Kaca/Polimer)", `n₂ = ${n2.toFixed(2)}`]);
+      drawLabel((batas2 + Nx) / 2, ["Medium 3 (Air)", `n₃ = ${n3.toFixed(2)}`]);
+
+      // Plot Medan Magnet Hy (merah putus-putus)
+      ctx.strokeStyle = "rgba(217, 56, 30, 0.85)";
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      for (let i = 0; i < Nx; i++) {
+        const px = xToPx(i);
+        const py = yToPx(Hy[i]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Plot Medan Listrik Ez (biru solid)
+      ctx.strokeStyle = "#0052cc";
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      for (let i = 0; i < Nx; i++) {
+        const px = xToPx(i);
+        const py = yToPx(Ez[i]);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      // Bingkai plot
+      ctx.strokeStyle = "#374151";
+      ctx.lineWidth = 1;
+      ctx.strokeRect(pad.left, pad.top, plotW, plotH);
+
+      // Label sumbu X dan Y
+      ctx.fillStyle = "#1f2937";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Posisi Grid (x)", pad.left + plotW / 2, H - 18);
+
+      ctx.save();
+      ctx.translate(18, pad.top + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Amplitudo Medan Ternormalisasi", 0, 0);
+      ctx.restore();
+
+      stepText.textContent = `Langkah t = ${t}`;
+    }
+
+    // --- 4. LOOP ANIMASI & KONTROL ---
+    function animate() {
+      if (isRunning) {
+        stepFDTD();
+      }
+      draw();
+      requestAnimationFrame(animate);
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      isRunning = !isRunning;
+      toggleBtn.textContent = isRunning ? "Jeda" : "Lanjutkan";
+    });
+
+    resetBtn.addEventListener("click", () => {
+      resetSim();
+    });
+
+    pulseBtn.addEventListener("click", () => {
+      pulseStart = t;
+    });
+
+    n1Input.addEventListener("input", (e) => {
+      n1 = parseFloat(e.target.value);
+      n1Val.textContent = n1.toFixed(2);
+      updateMedia();
+    });
+    n2Input.addEventListener("input", (e) => {
+      n2 = parseFloat(e.target.value);
+      n2Val.textContent = n2.toFixed(2);
+      updateMedia();
+    });
+    n3Input.addEventListener("input", (e) => {
+      n3 = parseFloat(e.target.value);
+      n3Val.textContent = n3.toFixed(2);
+      updateMedia();
+    });
+
+    resetSim();
+    animate();
+  </script>
+</body>
+</html>
